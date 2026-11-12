@@ -40,7 +40,7 @@ router.post('/login', async (req, res) => {
       empleado_id:        user.empleado_id,
       area:               user.empleado_area,
     };
-    const token = jwt.sign(payload, process.env.JWT_SECRET, { expiresIn: '7d' });
+    const token = jwt.sign(payload, process.env.JWT_SECRET, { expiresIn: '90d' });
 
     res.json({ ok: true, data: { token, user: payload } });
   } catch (err) {

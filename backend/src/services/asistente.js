@@ -415,4 +415,9 @@ async function preguntaConTabla(usuarioId, id) {
   return p || null;
 }
 
-module.exports = { preguntar, gasto, charlas, charla, preguntaConTabla, limpiarTabla, validarSql, consultar };
+// Lo que sabe Claudia de la base, sin lo del chat (para Jarvis).
+function guia() {
+  return REGLAS.split('## Cómo trabajar')[0].replace(/^Te llamás Claudia[^\n]*\n+/, '').trim();
+}
+
+module.exports = { preguntar, esquema, guia, gasto, charlas, charla, preguntaConTabla, limpiarTabla, validarSql, consultar };

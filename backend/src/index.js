@@ -54,6 +54,8 @@ app.use('/api/tareas-duenos', soloDueno, require('./routes/tareasDuenos'));
 app.use('/api/duenos',   soloDueno, require('./routes/duenos'));
 // El asistente con Claude: solo el dueño, porque lee toda la base.
 app.use('/api/asistente', soloDueno, require('./routes/asistente'));
+// Jarvis, el asistente de Martín por Telegram: solo lectura, con su propia llave (JARVIS_TOKEN).
+app.use('/api/jarvis', require('./routes/jarvis'));
 app.use('/api/senzen',    [requireAuth, requireRol(ROLES.VENDEDORA)], require('./routes/senzen'));
 
 app.get('/api/health', (_req, res) => res.json({ ok: true, ts: new Date() }));

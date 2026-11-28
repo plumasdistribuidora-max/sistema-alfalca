@@ -314,6 +314,21 @@ export default function MiReporte() {
 
   useEffect(() => { cargar(); cargarPendientes(); }, []);
 
+  // La pantalla queda abierta de un día para el otro en el celular del local: al volver
+  // seguía en el reporte de ayer, y guardar o cargar una factura chocaba con el turno de
+  // otra persona. Si cambió el día (y no se está corrigiendo uno viejo), se abre el de hoy.
+  useEffect(() => {
+    function alVolver() {
+      if (document.visibilityState !== 'visible' || !data?.fecha || corrigiendo) return;
+      const hoy = new Intl.DateTimeFormat('en-CA', {
+        timeZone: 'America/Argentina/Mendoza', year: 'numeric', month: '2-digit', day: '2-digit',
+      }).format(new Date());
+      if (String(data.fecha).slice(0, 10) !== hoy) { cargar(); cargarPendientes(); }
+    }
+    document.addEventListener('visibilitychange', alVolver);
+    return () => document.removeEventListener('visibilitychange', alVolver);
+  }, [data?.fecha, corrigiendo]);
+
   // Después de enviar: qué turnos quedan por cargar y lo que este turno dejó en
   // mantenimiento, sin tocar lo que está en pantalla.
   function refrescarReportes() {

@@ -18,6 +18,17 @@ export function AuthProvider({ children }) {
       .finally(() => setLoading(false));
   }, []);
 
+  // Si en otra pestaña entra otra persona (o se cierra la sesión), esta pestaña quedaría
+  // mostrando los datos de la anterior pero mandando la llave nueva: así Martina, en el
+  // celular del café, no podía cargar facturas en "el reporte de Candela" (28/11/2026).
+  useEffect(() => {
+    function alCambiar(e) {
+      if (e.key === 'alfalca_token' && e.oldValue !== e.newValue) window.location.reload();
+    }
+    window.addEventListener('storage', alCambiar);
+    return () => window.removeEventListener('storage', alCambiar);
+  }, []);
+
   function login(token, userData) {
     localStorage.setItem('alfalca_token', token);
     localStorage.setItem('alfalca_user', JSON.stringify(userData));

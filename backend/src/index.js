@@ -56,6 +56,8 @@ app.use('/api/duenos',   soloDueno, require('./routes/duenos'));
 app.use('/api/asistente', soloDueno, require('./routes/asistente'));
 // Jarvis, el asistente de Martín por Telegram: solo lectura, con su propia llave (JARVIS_TOKEN).
 app.use('/api/jarvis', require('./routes/jarvis'));
+// El bot de Fudo (servidor de Jarvis, 7 am): solo carga el Excel de ventas, con su propia llave (FUDO_BOT_TOKEN).
+app.use('/api/bot-fudo', require('./routes/botFudo'));
 app.use('/api/senzen',    [requireAuth, requireRol(ROLES.VENDEDORA)], require('./routes/senzen'));
 
 app.get('/api/health', (_req, res) => res.json({ ok: true, ts: new Date() }));

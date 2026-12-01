@@ -230,7 +230,8 @@ function readSheet(wb, sheetName, headerRow = 3) {
 
 // ── POST /import ───────────────────────────────────────────────────────────
 
-router.post('/import', requireAuth, upload.single('archivo'), async (req, res) => {
+// El import se usa desde la pantalla (Entre Dos › Fudo) y desde el bot diario de Fudo (routes/botFudo.js).
+async function importarVentas(req, res) {
   const { local_id } = req.body;
   const resetLocal   = req.query.reset_local === 'true';
 
@@ -1001,7 +1002,9 @@ router.post('/import', requireAuth, upload.single('archivo'), async (req, res) =
     );
     return res.status(500).json({ ok: false, error: 'Error al procesar el archivo: ' + err.message });
   }
-});
+}
+
+router.post('/import', requireAuth, upload.single('archivo'), importarVentas);
 
 // ── DELETE /reset ─────────────────────────────────────────────────────────
 // Borra ventas históricas para poder re-importar con el maestro de docenas.
@@ -1525,6 +1528,8 @@ router.get('/docenas', requireAuth, async (req, res) => {
 });
 
 module.exports = router;
+module.exports.importarVentas = importarVentas;
+module.exports.upload = upload;
 // Para los scripts de reparación, que releen los Excel guardados con la misma lógica.
 module.exports.helpers = { parseExcelDate, parseFiscal, readSheetNorm, normalizeNombre, cruzarPersonas };
 

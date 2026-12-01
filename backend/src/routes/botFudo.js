@@ -33,8 +33,23 @@ router.post('/import', upload.single('archivo'), (req, res, next) => {
   req.query = {};
   req.body = req.body || {};
   req.user = { id: null, rol: 'admin', nombre: 'Bot de Fudo' };
+  req.silencioAvisos = true;   // a las 7 no suena ningún celular (Martín, 1/12/2026)
   console.log(`[bot-fudo] import local ${req.body?.local_id}: ${req.file?.originalname} (${req.file?.size} bytes)`);
   next();
 }, importarVentas);
+
+// POST /api/bot-fudo/avisar — los avisos al celular que la carga de las 7 dejó guardados.
+// El bot lo pide junto con el resumen del grupo: 8 los días hábiles, 11 finde y feriados.
+router.post('/avisar', async (req, res) => {
+  try {
+    const { avisarPendientes } = require('../services/alertas');
+    const alertas = await avisarPendientes();
+    console.log(`[bot-fudo] avisos mandados (alertas nuevas de hoy: ${alertas})`);
+    res.json({ ok: true, alertas_de_hoy: alertas });
+  } catch (err) {
+    console.error('[bot-fudo] avisar', err);
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
 
 module.exports = router;

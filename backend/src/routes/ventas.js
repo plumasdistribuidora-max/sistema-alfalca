@@ -958,7 +958,8 @@ async function importarVentas(req, res) {
       // Con el Fudo adentro, ese día ya terminó: se levantan las alertas. En segundo
       // plano, para no hacer esperar al import.
       const { despuesDeImport } = require('../services/alertas');
-      despuesDeImport().catch(err => console.warn('[import] alertas:', err.message));
+      // El bot de Fudo (7 am) carga en silencio: los avisos salen a las 8 u 11 (routes/botFudo.js).
+      despuesDeImport({ silencio: !!req.silencioAvisos }).catch(err => console.warn('[import] alertas:', err.message));
 
       return res.json({
         ok: true,

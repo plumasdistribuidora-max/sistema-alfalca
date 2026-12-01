@@ -278,19 +278,49 @@ async function avisarDia(r) {
 // Después de un import: repasa la última semana. Va en segundo plano; el import ya
 // respondió. Los cinco Excel se suben uno atrás del otro: si ya hay una pasada
 // corriendo, no se larga otra en paralelo, se repite una vez al terminar.
+//
+// silencio (1/12/2026): el bot de Fudo carga a las 7 y Martín no quiere avisos a esa hora.
+// En silencio las tareas nacen igual, pero no sale ningún aviso al celular; los manda
+// avisarPendientes() cuando el bot lo pide (8 los días hábiles, 11 finde y feriados).
 let corriendo = null;
-let otraVez = false;
-function despuesDeImport() {
-  if (corriendo) { otraVez = true; return corriendo; }
+let otraVez = null;   // null = no hace falta otra pasada; si no, si la próxima va en silencio
+function despuesDeImport({ silencio = false } = {}) {
+  if (corriendo) { otraVez = otraVez === null ? silencio : (otraVez && silencio); return corriendo; }
   corriendo = (async () => {
-    let total = 0;
-    do { otraVez = false; total += await repasarSemana(); } while (otraVez);
+    let total = 0, s = silencio;
+    for (;;) {
+      total += await repasarSemana(s);
+      if (otraVez === null) break;
+      s = otraVez; otraVez = null;
+    }
     return total;
   })().finally(() => { corriendo = null; });
   return corriendo;
 }
 
-async function repasarSemana() {
+// Los avisos que se guardaron por el silencio: el reporte del día (a dueños y encargado,
+// una sola vez por día, como siempre) y las alertas que nacieron hoy, al encargado.
+async function avisarPendientes() {
+  await despuesDeImport();   // sin silencio: avisa los días completos que todavía no se avisaron
+  const { rows } = await pool.query(`
+    SELECT tipo, fecha::text AS fecha FROM tareas
+    WHERE tipo <> 'encargo' AND estado = 'nueva'
+      AND (created_at AT TIME ZONE 'America/Argentina/Mendoza')::date = (now() AT TIME ZONE 'America/Argentina/Mendoza')::date
+    ORDER BY fecha, id
+  `);
+  if (rows.length) {
+    const dias = [...new Set(rows.map(t => t.fecha))].sort();
+    await avisos.aEncargados({
+      titulo: `${rows.length} alerta${rows.length === 1 ? ' nueva' : 's nuevas'}`,
+      texto: `${dias.map(diaLargo).join(', ')}: ${rows.slice(0, 3).map(nombreCorto).join(' · ')}${rows.length > 3 ? '…' : ''}`,
+      url: '/tareas',
+      etiqueta: 'alertas',
+    });
+  }
+  return rows.length;
+}
+
+async function repasarSemana(silencio = false) {
   const hoy = T.hoyMendoza();
   let desde = sumarDias(hoy, -7);
   if (desde < T.INICIO) desde = T.INICIO;
@@ -298,9 +328,9 @@ async function repasarSemana() {
   for (let f = desde; f < hoy; f = sumarDias(f, 1)) {
     const r = await generarDia(f);
     nuevas.push(...r.nuevas.map(t => ({ ...t, fecha: f })));
-    if (r.completo) await avisarDia(r);
+    if (r.completo && !silencio) await avisarDia(r);
   }
-  if (nuevas.length) {
+  if (nuevas.length && !silencio) {
     const dias = [...new Set(nuevas.map(t => t.fecha))].sort();
     await avisos.aEncargados({
       titulo: `${nuevas.length} alerta${nuevas.length === 1 ? ' nueva' : 's nuevas'}`,
@@ -316,4 +346,4 @@ function nombreCorto(t) {
   return `${T.TIPOS[t.tipo]?.label || t.tipo}`;
 }
 
-module.exports = { generarDia, despuesDeImport, localesCubiertos, slotsDelDia, avisarDia, diaLargo, corto };
+module.exports = { generarDia, despuesDeImport, avisarPendientes, localesCubiertos, slotsDelDia, avisarDia, diaLargo, corto };

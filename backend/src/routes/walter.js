@@ -31,7 +31,7 @@ function soloWalter(req, res, next) {
   next();
 }
 
-// Lo único que puede hacer. Todo POST con JSON; nada de leer por acá (lee con la puerta de Jarvis).
+// Lo único que puede escribir. Todo POST con JSON; la base la lee con la puerta de Jarvis.
 const PERMITIDO = [
   /^\/tareas\/\d+\/comentar$/,             // tablero del Gordo: comentario
   /^\/tareas\/\d+\/responder$/,            // aprobar | pedir | rechazar
@@ -73,7 +73,34 @@ async function comoMartin(req, res, next) {
   }
 }
 
-router.use(soloWalter, soloLoPermitido, comoMartin);
+router.use(soloWalter);
+
+// Leer la conversación de una tarea (para la captura) y bajar sus fotos y PDF. Solo lectura.
+const conversacion = require('../services/conversacionTarea');
+router.get('/conversacion/:tablero(gordo|duenos)/:id(\\d+)', async (req, res) => {
+  try {
+    const c = await conversacion.armar(req.params.tablero, Number(req.params.id));
+    if (!c) return res.status(404).json({ ok: false, error: 'No existe esa tarea' });
+    console.log(`[walter] captura de la tarea ${req.params.tablero} ${req.params.id}`);
+    res.json({ ok: true, ...c });
+  } catch (err) {
+    console.error('[walter/conversacion]', err);
+    res.status(500).json({ ok: false, error: 'No pude armar la conversación' });
+  }
+});
+router.get('/archivo/:tablero(gordo|duenos)/:id(\\d+)', async (req, res) => {
+  try {
+    const a = await conversacion.archivo(req.params.tablero, Number(req.params.id));
+    if (!a) return res.status(404).json({ ok: false, error: 'No existe ese archivo' });
+    res.setHeader('Content-Type', a.mime);
+    a.body.pipe(res);
+  } catch (err) {
+    console.error('[walter/archivo]', err);
+    res.status(500).json({ ok: false, error: 'No pude abrir el archivo' });
+  }
+});
+
+router.use(soloLoPermitido, comoMartin);
 router.use('/tareas', require('./tareas'));
 router.use('/tareas-duenos', require('./tareasDuenos'));
 

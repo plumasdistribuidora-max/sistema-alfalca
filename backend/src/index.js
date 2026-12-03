@@ -59,6 +59,10 @@ app.use('/api/jarvis', require('./routes/jarvis'));
 // Walter escribe en las tareas como Martín, con lo que Martín le dicta (llave aparte: WALTER_TOKEN).
 app.use('/api/walter', require('./routes/walter'));
 app.use('/api/rita', require('./routes/rita'));
+// "Tu mañana": el servidor de Jarvis sube la caja, las reseñas y los recordatorios, y retira el buzón (MANANA_TOKEN).
+app.use('/api/manana', require('./routes/manana'));
+// El conector "Jarvis" de claude.ai (OAuth + MCP en /mcp): solo Martín. Ver routes/conectorJarvis.js.
+app.use(require('./routes/conectorJarvis'));
 // El bot de Fudo (servidor de Jarvis, 7 am): solo carga el Excel de ventas, con su propia llave (FUDO_BOT_TOKEN).
 app.use('/api/bot-fudo', require('./routes/botFudo'));
 app.use('/api/senzen',    [requireAuth, requireRol(ROLES.VENDEDORA)], require('./routes/senzen'));

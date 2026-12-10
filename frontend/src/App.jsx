@@ -35,6 +35,7 @@ import DuenosGrupo           from './pages/duenos/Grupo';
 import DetalleTarea          from './pages/tareas/DetalleTarea';
 import Tablero               from './pages/tareas/Tablero';
 import ReporteDia            from './pages/tareas/ReporteDia';
+import CentroComando         from './pages/comando/CentroComando';
 import Solapas from './components/Solapas';
 import { esDueno, esDeRed, esDeTurno, esVendedora } from './utils/roles';
 
@@ -59,6 +60,8 @@ function RolRoute({ permitido, children }) {
 
 const soloRed   = children => <RolRoute permitido={esDeRed}>{children}</RolRoute>;
 const soloDueno = children => <RolRoute permitido={esDueno}>{children}</RolRoute>;
+// El Centro de comando muestra los bancos de Tomako: solo Martín (usuario 1).
+const soloMartin = children => <RolRoute permitido={u => Number(u?.id) === 1}>{children}</RolRoute>;
 // Lo de Senzen que usa Pepa: también lo ven los dueños.
 const deSenzen  = children => <RolRoute permitido={u => esVendedora(u) || esDueno(u)}>{children}</RolRoute>;
 
@@ -89,6 +92,7 @@ export default function App() {
             <Route path="reportes"             element={soloRed(<Reportes />)} />
             <Route path="tareas"               element={soloRed(<Solapas grupo="tareas"><TableroGordo /></Solapas>)} />
             <Route path="tareas-duenos"        element={soloDueno(<TableroDuenos />)} />
+            <Route path="comando"              element={soloMartin(<CentroComando />)} />
             <Route path="duenos"               element={soloDueno(<DuenosMes />)} />
             <Route path="duenos/grupo"         element={soloDueno(<DuenosGrupo />)} />
             <Route path="duenos/cierre"        element={<Navigate to="/duenos" replace />} />

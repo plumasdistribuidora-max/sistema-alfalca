@@ -55,7 +55,7 @@ function enRutas(pathname, rutas) {
 
 // Qué pantallas son de cada bloque: estar en una deja abierto su bloque.
 const RUTAS = {
-  duenos:   ['/duenos', '/tareas-duenos'],
+  duenos:   ['/duenos', '/tareas-duenos', '/comando'],
   entreDos: ['/dia', '/tareas', '/tablero', '/reportes', '/red', '/finanzas', '/stock', '/proveedores',
              '/empleados', '/calendario', '/ventas', '/historial-imports'],
   kankay:   ['/marcas/kankay'],
@@ -229,6 +229,8 @@ export default function Sidebar({ open, onClose }) {
                   <NavItem to="/duenos"            icon="tablero"    label="Objetivos del mes" end />
                   <NavItem to="/duenos/grupo"      icon="finanzas"   label="Números del grupo" />
                   <NavItem to="/tareas-duenos"     icon="tareas"     label="Tareas" />
+                  {/* La pantalla real de los bots y la charla con Jarvis: solo Martín (son los bancos de Tomako). */}
+                  {Number(user?.id) === 1 && <NavItem to="/comando" icon="dashboard" label="Centro de comando" />}
                 </Bloque>
               )}
 

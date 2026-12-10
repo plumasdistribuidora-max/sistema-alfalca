@@ -65,6 +65,9 @@ app.use('/api/manana', require('./routes/manana'));
 app.use(require('./routes/conectorJarvis'));
 // El bot de Fudo (servidor de Jarvis, 7 am): solo carga el Excel de ventas, con su propia llave (FUDO_BOT_TOKEN).
 app.use('/api/bot-fudo', require('./routes/botFudo'));
+// Centro de comando: la pantalla real de los bots y la charla con Jarvis. El relé entra con COMANDO_TOKEN;
+// la página la ve solo Martín (usuario 1). Ver routes/comando.js.
+app.use('/api/comando', require('./routes/comando'));
 app.use('/api/senzen',    [requireAuth, requireRol(ROLES.VENDEDORA)], require('./routes/senzen'));
 
 app.get('/api/health', (_req, res) => res.json({ ok: true, ts: new Date() }));
@@ -94,6 +97,10 @@ setInterval(() => tareasAvisos.revisar()
 const duenosAvisos = require('./services/duenosAvisos');
 setInterval(() => duenosAvisos.revisar()
   .catch(err => console.warn('[duenos avisos]', err.message)), 10 * 60 * 1000).unref();
+
+// Centro de comando: las pantallas se guardan una semana y los eventos un mes.
+setInterval(() => require('./services/comando').limpiar()
+  .catch(err => console.warn('[comando limpiar]', err.message)), 6 * 60 * 60 * 1000).unref();
 
 if (isProd) {
   const distPath = path.join(__dirname, '../../frontend/dist');

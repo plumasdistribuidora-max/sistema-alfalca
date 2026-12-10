@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import api from '../../api';
 import { pasosLegibles } from './describir';
+import PantallaJarvis from './PantallaJarvis';
 import './comando.css';
 
 // Centro de comando v2 (Martín, 10/12/2026): "quiero un centro de comando donde esté Jarvis, donde me pueda comunicar
@@ -295,6 +296,7 @@ export default function CentroComando() {
   const [terminadas, setTerminadas] = useState([]);   // las que acaban de terminar: se ven unos segundos más
   const [previos, setPrevios] = useState({});         // corrida -> sus eventos de antes de abrir la página
   const [circ, setCirc] = useState(null);
+  const [jarvisCerrada, setJarvisCerrada] = useState(-1);
   const [enviando, setEnviando] = useState(false);
   const [error, setError] = useState(null);
   const desde = useRef(0);
@@ -379,6 +381,11 @@ export default function CentroComando() {
     finally { setEnviando(false); }
   }
 
+  // La pantalla de Jarvis: lo que hizo desde el último mensaje de Martín (por la página o por Telegram).
+  const desdeJarvis = ultimoMio?.id ?? 0;
+  const pasosJarvis = charla.some(e => e.tipo === 'herramienta' && e.id > desdeJarvis);
+  const verJarvis = pasosJarvis && jarvisCerrada !== desdeJarvis;
+
   const pantallas = [...activas.map(a => ({ a, fin: null })), ...terminadas.filter(t => !activas.some(a => a.id === t.id)).map(t => ({ a: t, fin: t }))];
   const botsOn = new Set(activas.map(botDe));
 
@@ -408,18 +415,19 @@ export default function CentroComando() {
       </section>
 
       <main className="cc-sala">
-        <div className="cc-sala-tit"><b>Pantallas en vivo</b><span className="cc-mut">{pantallas.length ? `${activas.length} abierta${activas.length === 1 ? '' : 's'}` : 'ninguna'}</span></div>
+        <div className="cc-sala-tit"><b>Pantallas en vivo</b><span className="cc-mut">{pantallas.length + (verJarvis ? 1 : 0) ? `${activas.length + (verJarvis ? 1 : 0)} abierta${activas.length + (verJarvis ? 1 : 0) === 1 ? '' : 's'}` : 'ninguna'}</span></div>
+        {verJarvis && <PantallaJarvis eventos={charla} desde={desdeJarvis} esperando={esperando} onCerrar={() => setJarvisCerrada(desdeJarvis)} />}
         {pantallas.length > 0 && (
           <div className={`cc-grilla n${Math.min(pantallas.length, 3)}`}>
             {pantallas.map(({ a, fin }) => <Pantalla key={a.id} corrida={a} eventos={evsDe(a.id)} terminada={fin} />)}
           </div>
         )}
         {circ && <Circuito id={circ} onCerrar={() => setCirc(null)} onVersion={setCirc} />}
-        {!pantallas.length && !circ && (
+        {!pantallas.length && !circ && !verJarvis && (
           <div className="cc-vacia"><div>
             <Orbe />
             <h3>Pedile algo a Jarvis</h3>
-            <p className="cc-mut">Cuando mande a un bot a un sistema, su pantalla se abre acá sola. Si le pedís dos cosas, se abren las dos.</p>
+            <p className="cc-mut">Cuando Jarvis trabaja, su pantalla se abre acá sola: lo que consulta, busca y lee. Si manda a un bot a un sistema, se abre también la pantalla del bot.</p>
             <p className="cc-mut">Para ver cómo hizo algo: «Jarvis, mostrame los pasos exactos de…»</p>
           </div></div>
         )}

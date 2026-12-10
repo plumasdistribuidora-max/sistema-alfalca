@@ -11,6 +11,12 @@
 //     queda también en memoria para la vista en vivo.
 //   · Lo ve SOLO Martín (usuario 1): son los bancos de Tomako y de Alfalca. Ver routes/comando.js.
 //   · Se guarda una semana de pantallas y un mes de eventos.
+//   · 10/12 (v2, Martín: "un centro de comando donde me pueda comunicar con Jarvis"):
+//       – charla: Martín le escribe a Jarvis desde la página (comando_mensajes); el relé se lo lleva a la terminal de
+//         Jarvis y la respuesta vuelve por la charla (herramienta comando_responder del conector).
+//       – varias pantallas en vivo a la vez (Pato abre hasta 3 sistemas): vivo() devuelve todas las corridas abiertas.
+//       – circuitos: Jarvis arma los pasos de una corrida en criollo y los muestra en la pantalla grande; Martín los
+//         corrige charlando y Jarvis guarda la versión nueva (comando_circuitos, una fila por versión).
 
 const pool = require('../config/db');
 const { uploadToR2, getFromR2, deleteFromR2 } = require('../config/r2');
@@ -54,6 +60,25 @@ function asegurar() {
         meta     JSONB NOT NULL DEFAULT '{}',
         PRIMARY KEY (corrida, n)
       );
+      CREATE TABLE IF NOT EXISTS comando_mensajes (
+        id            SERIAL PRIMARY KEY,
+        texto         TEXT NOT NULL,
+        creado_at     TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        entregado_at  TIMESTAMPTZ
+      );
+      CREATE TABLE IF NOT EXISTS comando_circuitos (
+        id         SERIAL PRIMARY KEY,
+        nombre     TEXT NOT NULL,
+        agente     TEXT,
+        sistema    TEXT,
+        version    INT NOT NULL,
+        corrida    TEXT,
+        pasos      JSONB NOT NULL DEFAULT '[]',
+        nota       TEXT,
+        estado     TEXT NOT NULL DEFAULT 'propuesto',
+        creado_at  TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      );
+      CREATE INDEX IF NOT EXISTS comando_circuitos_nombre ON comando_circuitos (lower(nombre), version DESC);
       CREATE TABLE IF NOT EXISTS comando_notas (
         id         SERIAL PRIMARY KEY,
         corrida    TEXT,
@@ -72,7 +97,7 @@ const enMemoria = new Map();   // corrida -> { n, at, buf, meta }
 
 const TIPOS = new Set(['martin', 'otro', 'jarvis', 'herramienta', 'resultado', 'piensa', 'aviso',
   'pide', 'entrando', 'adentro', 'no_entro', 'pantalla', 'va', 'clic', 'escribe', 'tecla', 'toca', 'completa',
-  'lee', 'foto', 'baja', 'cerrada']);
+  'lee', 'foto', 'baja', 'cerrada', 'circuito']);
 const texto = (x, n) => String(x ?? '').slice(0, n);
 const idOk = x => /^[a-f0-9]{4,32}$/.test(String(x || ''));
 
@@ -140,29 +165,29 @@ async function leerCuadro(corrida, n) {
 
 const COLS_CORRIDA = `c.id, c.agente, c.sistema, c.cuenta, c.tarea, c.nombre, c.inicio, c.fin, c.estado, c.cuadros`;
 
-// Lo que pide la página cada segundo: lo nuevo desde el último evento que tiene y la corrida en vivo.
+async function ultimoCuadro(c) {
+  const m = enMemoria.get(c.id);
+  if (m) return { n: m.n, at: m.at, meta: m.meta };
+  if (!c.cuadros) return null;
+  return (await pool.query('SELECT n, at, meta FROM comando_cuadros WHERE corrida = $1 ORDER BY n DESC LIMIT 1', [c.id])).rows[0] || null;
+}
+
+// Lo que pide la página cada medio segundo: lo nuevo desde el último evento que tiene y las corridas en vivo
+// (pueden ser varias a la vez: Pato abre hasta 3 sistemas).
 async function vivo(desde) {
   await asegurar();
   const eventos = desde > 0
     ? (await pool.query('SELECT * FROM comando_eventos WHERE id > $1 ORDER BY id LIMIT 500', [desde])).rows
     : (await pool.query(`SELECT * FROM (SELECT * FROM comando_eventos WHERE fuente = 'jarvis' ORDER BY id DESC LIMIT 200) x ORDER BY id`)).rows;
-  // Abierta: sin fin y de la última hora (si el relé se cortó, no queda "en vivo" para siempre).
-  const { rows } = await pool.query(`
+  // Abiertas: sin fin y de la última hora (si el relé se cortó, no quedan "en vivo" para siempre).
+  const { rows: activas } = await pool.query(`
     SELECT ${COLS_CORRIDA} FROM comando_corridas c
     WHERE c.fin IS NULL AND c.estado IN ('entrando', 'adentro') AND c.inicio > NOW() - INTERVAL '65 minutes'
-    ORDER BY c.inicio DESC LIMIT 1`);
-  const activa = rows[0] || null;
-  if (activa) {
-    const m = enMemoria.get(activa.id);
-    activa.ultimo = m ? { n: m.n, at: m.at, meta: m.meta } : null;
-    if (!m && activa.cuadros) {
-      const u = (await pool.query('SELECT n, at, meta FROM comando_cuadros WHERE corrida = $1 ORDER BY n DESC LIMIT 1', [activa.id])).rows[0];
-      activa.ultimo = u || null;
-    }
-  }
+    ORDER BY c.inicio LIMIT 6`);
+  for (const a of activas) a.ultimo = await ultimoCuadro(a);
   const ultimoId = eventos.length ? eventos[eventos.length - 1].id
     : Number((await pool.query('SELECT COALESCE(MAX(id), 0) AS m FROM comando_eventos')).rows[0].m);
-  return { eventos, activa, ultimo_id: ultimoId, ahora: new Date() };
+  return { eventos, activas, activa: activas[activas.length - 1] || null, ultimo_id: ultimoId, ahora: new Date() };
 }
 
 async function corridas(dia) {
@@ -209,6 +234,115 @@ async function nota(corridaId, eventoId, textoNota) {
   return { id: rows[0].id, buzon_id: buzonId };
 }
 
+// ── la charla desde la página ──
+async function mensajeDeMartin(t) {
+  await asegurar();
+  const txt = String(t || '').replace(/\s+/g, ' ').trim().slice(0, 2000);
+  if (!txt) throw new Error('Falta el texto');
+  const { rows } = await pool.query('INSERT INTO comando_mensajes (texto) VALUES ($1) RETURNING id, creado_at', [txt]);
+  await guardarEventos([{ clave: `web:${rows[0].id}`, fuente: 'jarvis', at: rows[0].creado_at, tipo: 'martin', texto: txt,
+    extra: { desde: 'web', mensaje: rows[0].id } }]);
+  return { id: rows[0].id };
+}
+
+// Para el relé: lo que Martín escribió y Jarvis todavía no recibió (de los últimos 30 minutos: lo más viejo ya no).
+async function paraJarvis() {
+  await asegurar();
+  const { rows } = await pool.query(`SELECT id, texto, creado_at FROM comando_mensajes
+    WHERE entregado_at IS NULL AND creado_at > NOW() - INTERVAL '30 minutes' ORDER BY id LIMIT 10`);
+  return rows;
+}
+
+async function entregados(ids) {
+  const lista = (Array.isArray(ids) ? ids : []).map(Number).filter(Number.isInteger).slice(0, 50);
+  if (!lista.length) return 0;
+  await asegurar();
+  const r = await pool.query('UPDATE comando_mensajes SET entregado_at = NOW() WHERE id = ANY($1::int[]) AND entregado_at IS NULL', [lista]);
+  return r.rowCount;
+}
+
+// ── para que Jarvis arme el circuito ──
+async function corridasRecientes({ agente, sistema, limite } = {}) {
+  await asegurar();
+  const params = [], filtros = [`c.inicio > NOW() - INTERVAL '7 days'`];
+  if (agente) { params.push(String(agente).toLowerCase()); filtros.push(`lower(c.agente) = $${params.length}`); }
+  if (sistema) { params.push(String(sistema).toLowerCase()); filtros.push(`lower(c.sistema) = $${params.length}`); }
+  params.push(Math.min(Number(limite) || 10, 50));
+  const { rows } = await pool.query(`SELECT ${COLS_CORRIDA}, (SELECT COUNT(*) FROM comando_eventos e WHERE e.corrida = c.id)::int AS pasos
+    FROM comando_corridas c WHERE ${filtros.join(' AND ')} ORDER BY c.inicio DESC LIMIT $${params.length}`, params);
+  return rows;
+}
+
+async function pasosCrudos(id) {
+  if (!idOk(id)) return null;
+  await asegurar();
+  const c = (await pool.query(`SELECT ${COLS_CORRIDA} FROM comando_corridas c WHERE c.id = $1`, [id])).rows[0];
+  if (!c) return null;
+  const { rows } = await pool.query(`SELECT id, at, tipo, texto, extra FROM comando_eventos WHERE corrida = $1 ORDER BY id LIMIT 600`, [id]);
+  return {
+    corrida: c,
+    pasos: rows.map(e => ({ evento_id: Number(e.id), at: e.at, tipo: e.tipo, texto: e.texto,
+      ...(e.extra?.codigo ? { codigo: String(e.extra.codigo).slice(0, 220) } : {}),
+      ...(e.extra?.x != null ? { x: Math.round(e.extra.x), y: Math.round(e.extra.y) } : {}) })),
+  };
+}
+
+// Un circuito (una versión). Cada paso: { texto, marca?: 'vuelta'|'nuevo'|'fuera'|'', evento_id? }. Los pasos con
+// evento_id se atan a la pantalla de ese momento (el último cuadro hasta medio segundo después) y al lugar del clic.
+const MARCAS = new Set(['', 'vuelta', 'nuevo', 'fuera']);
+async function guardarCircuito({ nombre, agente, sistema, corrida: corridaId, pasos, nota, estado } = {}) {
+  await asegurar();
+  const nom = String(nombre || '').trim().slice(0, 120);
+  if (!nom) throw new Error('Falta el nombre del circuito');
+  if (!Array.isArray(pasos) || !pasos.length) throw new Error('Faltan los pasos');
+  const cor = idOk(corridaId) ? corridaId : null;
+  const lista = [];
+  for (const p of pasos.slice(0, 60)) {
+    const paso = { texto: String(p?.texto || '').trim().slice(0, 300), marca: MARCAS.has(p?.marca) ? p.marca : '' };
+    if (!paso.texto) continue;
+    const evId = Number(p?.evento_id);
+    if (Number.isInteger(evId) && evId > 0) {
+      const ev = (await pool.query('SELECT id, corrida, at, extra FROM comando_eventos WHERE id = $1', [evId])).rows[0];
+      if (ev?.corrida) {
+        paso.evento_id = evId; paso.corrida = ev.corrida;
+        const q = (await pool.query(`SELECT n, meta FROM comando_cuadros WHERE corrida = $1 AND at <= $2::timestamptz + INTERVAL '500 milliseconds'
+          ORDER BY n DESC LIMIT 1`, [ev.corrida, ev.at])).rows[0]
+          || (await pool.query('SELECT n, meta FROM comando_cuadros WHERE corrida = $1 ORDER BY n LIMIT 1', [ev.corrida])).rows[0];
+        if (q) { paso.n = q.n; paso.ancho = q.meta?.deviceWidth || null; paso.alto = q.meta?.deviceHeight || null; }
+        if (ev.extra?.x != null) { paso.x = ev.extra.x; paso.y = ev.extra.y; }
+      }
+    }
+    lista.push(paso);
+  }
+  if (!lista.length) throw new Error('Los pasos vinieron vacíos');
+  const cor0 = cor ? (await pool.query('SELECT agente, sistema FROM comando_corridas WHERE id = $1', [cor])).rows[0] : null;
+  const { rows: v } = await pool.query('SELECT COALESCE(MAX(version), 0) + 1 AS v FROM comando_circuitos WHERE lower(nombre) = lower($1)', [nom]);
+  const { rows } = await pool.query(`INSERT INTO comando_circuitos (nombre, agente, sistema, version, corrida, pasos, nota, estado)
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING *`,
+    [nom, texto(agente || cor0?.agente, 40) || null, texto(sistema || cor0?.sistema, 40) || null, v[0].v, cor,
+     JSON.stringify(lista), nota ? String(nota).slice(0, 2000) : null, estado === 'aplicado' ? 'aplicado' : 'propuesto']);
+  const c = rows[0];
+  await guardarEventos([{ clave: `circ:${c.id}`, fuente: 'jarvis', at: c.creado_at, tipo: 'circuito',
+    texto: `Circuito «${c.nombre}» · versión ${c.version}`, extra: { circuito: c.id, version: c.version, nombre: c.nombre } }]);
+  return c;
+}
+
+async function circuito(id) {
+  await asegurar();
+  const c = (await pool.query('SELECT * FROM comando_circuitos WHERE id = $1', [Number(id) || 0])).rows[0];
+  if (!c) return null;
+  const { rows } = await pool.query(`SELECT id, version, estado, creado_at FROM comando_circuitos WHERE lower(nombre) = lower($1) ORDER BY version`, [c.nombre]);
+  return { ...c, versiones: rows };
+}
+
+async function circuitoEstado(id, estado) {
+  if (!['propuesto', 'aplicado', 'descartado'].includes(estado)) throw new Error('Estado: propuesto | aplicado | descartado');
+  await asegurar();
+  const r = await pool.query('UPDATE comando_circuitos SET estado = $2 WHERE id = $1 RETURNING id, nombre, version, estado', [Number(id) || 0, estado]);
+  if (!r.rowCount) throw new Error('No existe ese circuito');
+  return r.rows[0];
+}
+
 async function limpiar() {
   await asegurar();
   const { rows } = await pool.query(`SELECT corrida, n, r2 FROM comando_cuadros WHERE at < NOW() - ($1 || ' days')::interval LIMIT 5000`, [DIAS_CUADROS]);
@@ -221,4 +355,5 @@ async function limpiar() {
   return rows.length;
 }
 
-module.exports = { guardarEventos, guardarCuadro, leerCuadro, vivo, corridas, corrida, nota, limpiar };
+module.exports = { guardarEventos, guardarCuadro, leerCuadro, vivo, corridas, corrida, nota, limpiar,
+  mensajeDeMartin, paraJarvis, entregados, corridasRecientes, pasosCrudos, guardarCircuito, circuito, circuitoEstado };

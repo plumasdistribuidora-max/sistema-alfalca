@@ -44,6 +44,23 @@ router.post('/ingesta/cuadro', soloRele, express.raw({ type: 'image/jpeg', limit
   } catch (err) { console.error('[comando/cuadro]', err); res.status(500).json({ ok: false, error: 'No pude guardar' }); }
 });
 
+// La charla y los circuitos (v2): el relé busca lo que Martín escribió; las herramientas de Jarvis leen las corridas
+// y guardan circuitos.
+const resp = fn => async (req, res) => {
+  try { res.json({ ok: true, ...(await fn(req)) }); }
+  catch (err) { console.error('[comando]', req.path, err.message); res.status(400).json({ ok: false, error: err.message }); }
+};
+router.get('/ingesta/mensajes', soloRele, resp(async () => ({ mensajes: await comando.paraJarvis() })));
+router.post('/ingesta/mensajes/entregados', soloRele, resp(async req => ({ marcados: await comando.entregados(req.body?.ids) })));
+router.get('/ingesta/corridas', soloRele, resp(async req => ({ corridas: await comando.corridasRecientes(req.query) })));
+router.get('/ingesta/corridas/:id/pasos', soloRele, resp(async req => {
+  const r = await comando.pasosCrudos(req.params.id);
+  if (!r) throw new Error('No existe esa corrida');
+  return r;
+}));
+router.post('/ingesta/circuito', soloRele, resp(async req => ({ circuito: await comando.guardarCircuito(req.body || {}) })));
+router.post('/ingesta/circuito/:id/estado', soloRele, resp(async req => ({ circuito: await comando.circuitoEstado(req.params.id, req.body?.estado) })));
+
 // ── la página ──
 router.use(requireAuth, soloMartin);
 
@@ -71,6 +88,16 @@ router.get('/cuadro/:corrida/:n(\\d+)', async (req, res) => {
     if (!buf) return res.status(404).end();
     res.set('Content-Type', 'image/jpeg').set('Cache-Control', 'private, max-age=86400').send(buf);
   } catch (err) { console.error('[comando/cuadro]', err.message); res.status(404).end(); }
+});
+
+router.post('/mensaje', resp(async req => comando.mensajeDeMartin(req.body?.texto)));
+
+router.get('/circuitos/:id(\\d+)', async (req, res) => {
+  try {
+    const c = await comando.circuito(req.params.id);
+    if (!c) return res.status(404).json({ ok: false, error: 'No existe' });
+    res.json({ ok: true, circuito: c });
+  } catch (err) { console.error('[comando/circuito]', err); res.status(500).json({ ok: false, error: 'No pude leer' }); }
 });
 
 router.post('/nota', async (req, res) => {

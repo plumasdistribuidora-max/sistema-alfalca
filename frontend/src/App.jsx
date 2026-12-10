@@ -36,6 +36,7 @@ import DetalleTarea          from './pages/tareas/DetalleTarea';
 import Tablero               from './pages/tareas/Tablero';
 import ReporteDia            from './pages/tareas/ReporteDia';
 import CentroComando         from './pages/comando/CentroComando';
+import GrabacionesComando    from './pages/comando/Grabaciones';
 import Solapas from './components/Solapas';
 import { esDueno, esDeRed, esDeTurno, esVendedora } from './utils/roles';
 
@@ -93,6 +94,7 @@ export default function App() {
             <Route path="tareas"               element={soloRed(<Solapas grupo="tareas"><TableroGordo /></Solapas>)} />
             <Route path="tareas-duenos"        element={soloDueno(<TableroDuenos />)} />
             <Route path="comando"              element={soloMartin(<CentroComando />)} />
+            <Route path="comando/grabaciones"  element={soloMartin(<GrabacionesComando />)} />
             <Route path="duenos"               element={soloDueno(<DuenosMes />)} />
             <Route path="duenos/grupo"         element={soloDueno(<DuenosGrupo />)} />
             <Route path="duenos/cierre"        element={<Navigate to="/duenos" replace />} />
